@@ -141,13 +141,14 @@ nav{justify-content:center}
 <button id="accountNav" onclick="accountAction()">Đăng nhập</button>
 </nav>
 </header>
+<div style="text-align:center;padding:7px 12px;font-size:13px;background:#eaf6ff;color:#174d74"><span id="syncMessage" role="status">Đang kết nối Firebase...</span> <button id="retrySync" hidden onclick="flushWrites()">Thử lưu lại</button></div>
 
 <section id="home" class="screen active">
 <div class="hero">
 <h1>GEO <span>QUEST</span></h1>
 <p>Hành trình khám phá thế giới bắt đầu từ những kiến thức Địa lí tưởng chừng khô khan. Hãy ôn tập, vượt qua thử thách và mở khóa chuyến phiêu lưu của bạn!</p>
 <button class="main-btn" onclick="showScreen('login')">BẮT ĐẦU KHÁM PHÁ →</button>
-<button class="secondary-btn" onclick="showScreen('leaderboard');renderLeaderboard()">🏆 BẢNG XẾP HẠNG</button>
+<button class="secondary-btn" onclick="showScreen('leaderboard')">🏆 BẢNG XẾP HẠNG</button>
 </div>
 <div class="cards">
 <div class="card"><div class="emoji">📚</div><h3>Ôn tập kiến thức</h3><p>Hệ thống công thức và cách đổi đơn vị cần ghi nhớ.</p></div>
@@ -167,14 +168,15 @@ nav{justify-content:center}
 <input class="login-input" id="playerNameInput" maxlength="60" placeholder="Họ và tên hoặc biệt danh" aria-label="Tên hiển thị">
 <input class="login-input" id="classInput" maxlength="20" placeholder="Lớp (ví dụ 11A1)" aria-label="Lớp">
 </div>
-<input class="login-input" id="usernameInput" maxlength="30" placeholder="Tên tài khoản (không dấu)" aria-label="Tên tài khoản" autocomplete="username" required>
-<input class="login-input" id="pinInput" type="password" inputmode="numeric" maxlength="4" placeholder="Mã PIN thử nghiệm (4 số)" aria-label="Mã PIN thử nghiệm" required>
-<div id="confirmFields" hidden><input class="login-input" id="confirmPin" type="password" inputmode="numeric" maxlength="4" placeholder="Nhập lại mã PIN" aria-label="Xác nhận PIN"></div>
+<input class="login-input" id="usernameInput" type="email" maxlength="254" placeholder="Email" aria-label="Email" autocomplete="username" required>
+<input class="login-input" id="pinInput" type="password" minlength="6" maxlength="128" placeholder="Mật khẩu (ít nhất 6 ký tự)" aria-label="Mật khẩu" autocomplete="current-password" required>
+<div id="confirmFields" hidden><input class="login-input" id="confirmPin" type="password" minlength="6" maxlength="128" placeholder="Nhập lại mật khẩu" aria-label="Xác nhận mật khẩu" autocomplete="new-password"></div>
 <div class="login-error" id="loginError" role="alert"></div>
 <button class="main-btn" id="authSubmit" type="submit">ĐĂNG NHẬP →</button>
 <button class="secondary-btn" id="authToggle" type="button" onclick="setAuthMode(!registerMode)">Chưa có tài khoản? Đăng ký</button>
+<button class="secondary-btn" id="resetPassword" type="button" onclick="resetPassword()">Quên mật khẩu?</button>
 </form>
-<p style="font-size:13px">Tài khoản mô phỏng, chỉ lưu trên trình duyệt này. Không dùng mật khẩu thật.</p>
+<p style="font-size:13px">Dùng biệt danh và lớp để hiển thị trên bảng xếp hạng. Email và mật khẩu không hiển thị.</p>
 <br>
 <button class="secondary-btn" onclick="showScreen('home')">Quay lại trang chủ</button>
 </div>
@@ -404,7 +406,7 @@ nav{justify-content:center}
 <section id="leaderboard" class="screen">
 <div class="content-box">
 <h2 class="section-title">🏆 BẢNG XẾP HẠNG GEO QUEST</h2>
-<p class="subtitle">Dữ liệu được lưu trên trình duyệt và thiết bị này. Bảng xếp hạng cục bộ: chỉ tổng hợp tài khoản trên cùng trình duyệt. Điểm cao nhất = số xu × 100.</p>
+<p class="subtitle">Bảng xếp hạng trực tuyến (100 người có điểm cao nhất). Điểm cao nhất = số xu × 100.</p>
 <div id="leaderboardContent"></div>
 <button class="main-btn" onclick="renderLeaderboard()">🔄 CẬP NHẬT</button>
 <button class="secondary-btn" onclick="showScreen('home')">← VỀ TRANG CHỦ</button>
@@ -418,164 +420,209 @@ Học tập sáng tạo - Khám phá thế giới
 
 <script>
 
-/* ĐĂNG NHẬP NHÀ THÁM HIỂM */
-let playerName="";
-
-const GEOQUEST_STORE_KEY="geoQuestProfiles_v2";
-let currentProfileKey="";
-let currentMap=1;
-let registerMode=false;
-const ACCOUNT_KEY="geoQuestAccounts_v1";
-const SESSION_KEY="geoQuestSession_v1";
-let pendingScreen="theory";
-function readAccounts(){try{return JSON.parse(localStorage.getItem(ACCOUNT_KEY)||"{}")}catch(e){return {}}}
-function storeAccounts(a){localStorage.setItem(ACCOUNT_KEY,JSON.stringify(a));}
-function accountAction(){if(playerName)logoutAccount();else showScreen("login");}
-
-function geoQuestReadProfiles(){
-  try { return JSON.parse(localStorage.getItem(GEOQUEST_STORE_KEY)||"{}"); }
-  catch(e){ return {}; }
-}
-function geoQuestWriteProfiles(profiles){
-  try { localStorage.setItem(GEOQUEST_STORE_KEY,JSON.stringify(profiles)); if(document.getElementById("leaderboard").classList.contains("active"))renderLeaderboard(); }
-  catch(e){ alert("Trình duyệt chưa cho phép lưu dữ liệu. Hãy mở game trong trình duyệt thông thường."); }
-}
-function geoQuestKey(name){ return name.trim().toLocaleLowerCase("vi"); }
-function ensureGeoQuestProfile(name){
-  const profiles=geoQuestReadProfiles(), key=currentProfileKey||geoQuestKey(name);
-  if(!profiles[key]){
-    profiles[key]={name:name,visits:0,games:0,unlockedMap:1,currentMap:1,bestCoins:0,bestScore:0,quizPasses:0,lastVisit:"",history:[]};
-  }
-  profiles[key].name=name;
-  profiles[key].history=profiles[key].history||[];
-  return {profiles,key,profile:profiles[key]};
-}
-function geoQuestAddHistory(profile,item){
-  profile.history=profile.history||[];
-  profile.history.push(item);
-  if(profile.history.length>100)profile.history=profile.history.slice(-100);
-}
-function geoQuestSaveProgress(eventLabel){
-  if(!playerName)return;
-  const data=ensureGeoQuestProfile(playerName);
-  data.profile.currentMap=gameWon&&currentMap===1?2:currentMap;
-  data.profile.unlockedMap=Math.max(data.profile.unlockedMap||1,currentMap);
-  data.profile.lastVisit=new Date().toLocaleString("vi-VN");
-  if(eventLabel)geoQuestAddHistory(data.profile,{type:eventLabel,date:data.profile.lastVisit,map:currentMap,coins:coinsCollected||0});
-  geoQuestWriteProfiles(data.profiles);
-}
-function geoQuestRegisterVisit(name){
-  const data=ensureGeoQuestProfile(name);
-  data.profile.visits=(data.profile.visits||0)+1;
-  data.profile.lastVisit=new Date().toLocaleString("vi-VN");
-  geoQuestAddHistory(data.profile,{type:"Đăng nhập / vào học",date:data.profile.lastVisit,map:data.profile.currentMap||1});
-  geoQuestWriteProfiles(data.profiles);
-  return data.profile;
-}
-function geoQuestRecordGame(result){
-  if(!playerName)return;
-  const data=ensureGeoQuestProfile(playerName), profile=data.profile;
-  profile.games=(profile.games||0)+1;
-  profile.bestCoins=Math.max(profile.bestCoins||0,coinsCollected||0);
-  profile.bestScore=Math.max(profile.bestScore||0,(coinsCollected||0)*100);
-  profile.unlockedMap=Math.max(profile.unlockedMap||1,currentMap);
-  profile.currentMap=currentMap;
-  const date=new Date().toLocaleString("vi-VN");
-  profile.lastVisit=date;
-  geoQuestAddHistory(profile,{type:result,date,map:currentMap,coins:coinsCollected||0,score:(coinsCollected||0)*100});
-  geoQuestWriteProfiles(data.profiles);
-}
+/* GEO QUEST ONLINE — Firebase Authentication + Cloud Firestore */
+let playerName="", currentProfileKey="", currentMap=1, registerMode=false;
+let pendingScreen="theory", profile=null, sdk=null, auth=null, db=null;
+let authBusy=false, authReady=false, profileMissing=false;
+let pendingWrites=[], saving=false, unsubscribeRanks=null, rankGeneration=0;
+const el=id=>document.getElementById(id);
+const firebaseConfig={
+ apiKey:"AIzaSyDLXkRKOrSFl66gd-AP6uxLVZcgkbltUHg",
+ authDomain:"geo-quest-11.firebaseapp.com", projectId:"geo-quest-11",
+ storageBucket:"geo-quest-11.firebasestorage.app", messagingSenderId:"591488544390",
+ appId:"1:591488544390:web:3056f241bab835a6efeb07"
+};
 function escapeGeoQuestText(v){
-  return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+ return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
+function onlineStatus(message,retry=false){
+ el("syncMessage").textContent=message;el("retrySync").hidden=!retry;
+}
+function errorMessage(err){
+ const m={"auth/email-already-in-use":"Email này đã được đăng ký.","auth/invalid-email":"Email không hợp lệ.","auth/invalid-credential":"Email hoặc mật khẩu không đúng.","auth/user-not-found":"Email hoặc mật khẩu không đúng.","auth/wrong-password":"Email hoặc mật khẩu không đúng.","auth/weak-password":"Mật khẩu cần ít nhất 6 ký tự.","auth/network-request-failed":"Không kết nối được mạng.","auth/too-many-requests":"Thử quá nhiều lần. Hãy đợi rồi thử lại.","auth/operation-not-allowed":"Hãy bật Email/Password trong Firebase Authentication.","permission-denied":"Firestore từ chối truy cập. Hãy kiểm tra Rules.","unavailable":"Chưa kết nối được Firestore. Hãy thử lại."};
+ return m[err?.code]||"Không hoàn thành được thao tác. Hãy kiểm tra mạng và cấu hình Firebase.";
+}
+function newProfile(name,className){
+ return {name,className,visits:0,games:0,unlockedMap:1,currentMap:1,bestCoins:0,bestScore:0,quizPasses:0,history:[],lastVisit:""};
+}
+function addHistory(p,event){
+ p.history=[...(p.history||[]),event].slice(-100);
+}
+function eventData(type,map=currentMap,extra={}){
+ return {type,date:new Date().toLocaleString("vi-VN"),map,...extra};
+}
+function applyEvent(p,event){
+ const e=event.data;
+ if(event.kind==="visit"){p.visits=(p.visits||0)+1;}
+ if(event.kind==="quiz"&&e.correct>=3)p.quizPasses=(p.quizPasses||0)+1;
+ if(event.kind==="game")p.games=(p.games||0)+1;
+ if(Number.isInteger(e.coins)){p.bestCoins=Math.max(p.bestCoins||0,e.coins);p.bestScore=p.bestCoins*100;}
+ if(event.kind==="unlock"){p.unlockedMap=2;p.currentMap=2;}
+ if(event.kind==="game")p.currentMap=Math.max(p.currentMap||1,e.map);
+ if(event.kind==="game"&&e.completed&&e.map===1){p.currentMap=2;p.unlockedMap=2;}
+ p.lastVisit=e.date;
+ if(event.kind!=="coin")addHistory(p,e);
+ return p;
+}
+function rankData(p){
+ return {displayName:p.name,className:p.className,bestScore:p.bestScore||0,bestCoins:p.bestCoins||0,games:p.games||0,visits:p.visits||0,unlockedMap:p.unlockedMap||1,updatedAt:sdk.serverTimestamp()};
+}
+function queueEvent(kind,data){
+ if(!profile||!currentProfileKey)return;
+ const event={kind,data,uid:currentProfileKey};
+ profile=applyEvent({...profile},event);pendingWrites.push(event);
+ flushWrites();
+}
+async function flushWrites(){
+ if(saving||!pendingWrites.length||!auth?.currentUser)return;
+ saving=true;onlineStatus("Đang đồng bộ kết quả...");
+ try{
+  while(pendingWrites.length){
+   const event=pendingWrites[0];
+   if(auth.currentUser?.uid!==event.uid)throw Error("account changed");
+   const ref=sdk.doc(db,"users",event.uid), rank=sdk.doc(db,"leaderboard",event.uid);
+   const saved=await sdk.runTransaction(db,async tx=>{
+    const snap=await tx.get(ref);if(!snap.exists())throw Error("profile missing");
+    const p=applyEvent(snap.data(),event);
+    tx.set(ref,p);tx.set(rank,rankData(p));return p;
+   });
+   pendingWrites.shift();
+   if(currentProfileKey===event.uid)profile=pendingWrites.reduce((p,e)=>e.uid===event.uid?applyEvent(p,e):p,{...saved});
+  }
+  onlineStatus("✓ Kết quả đã đồng bộ");
+ }catch(err){console.error(err);onlineStatus("Chưa lưu được kết quả. "+errorMessage(err),true);}
+ finally{saving=false;if(el("leaderboard").classList.contains("active"))renderPersonalHistory();}
+}
+function geoQuestRecordGame(result,completed=false){
+ queueEvent("game",eventData(result,currentMap,{coins:coinsCollected,score:coinsCollected*100,completed}));
+}
+function renderPersonalHistory(){
+ const target=el("geoQuestHistory");if(!target||!profile)return;
+ const p=profile;
+ target.innerHTML='<p><b>'+escapeGeoQuestText(p.name)+'</b> · '+escapeGeoQuestText(p.className)+' · Vượt thử thách '+(p.quizPasses||0)+' lần · Điểm cao nhất '+(p.bestScore||0)+'</p>'+
+ ((p.history||[]).length?'<ul style="padding-left:22px">'+p.history.slice().reverse().map(h=>'<li style="margin:6px 0">'+escapeGeoQuestText(h.date)+' — '+escapeGeoQuestText(h.type)+(h.score!==undefined?' · '+escapeGeoQuestText(h.score)+' điểm':'')+'</li>').join("")+'</ul>':'<p>Chưa có lịch sử.</p>');
+}
+function stopRanks(){rankGeneration++;if(unsubscribeRanks){unsubscribeRanks();unsubscribeRanks=null;}}
 function renderLeaderboard(){
-  const target=document.getElementById("leaderboardContent");
-  if(!target)return;
-  const records=Object.entries(geoQuestReadProfiles()).map(([key,r])=>({...r,key})).sort((a,b)=>(b.bestScore||0)-(a.bestScore||0)||(b.bestCoins||0)-(a.bestCoins||0)||a.name.localeCompare(b.name,"vi"));
-  if(!records.length){target.innerHTML="<p>Chưa có dữ liệu người chơi. Hãy đăng ký tài khoản và bắt đầu hành trình!</p>";return;}
-  let out='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;text-align:left"><thead><tr style="background:#1769aa;color:#fff"><th style="padding:9px">Hạng</th><th style="padding:9px">Tên / Lớp</th><th style="padding:9px">Xu cao nhất</th><th style="padding:9px">Lượt vào học</th><th style="padding:9px">Số ván</th><th style="padding:9px">Map mở</th><th style="padding:9px">Điểm cao nhất</th><th style="padding:9px">Gần nhất</th></tr></thead><tbody>';
-  records.forEach((r,i)=>{const medal=i===0?"🥇":i===1?"🥈":i===2?"🥉":String(i+1);
-    out+=`<tr style="border-bottom:1px solid #d7eafa"><td style="padding:9px">${medal}</td><td style="padding:9px"><b>${escapeGeoQuestText(r.name)}</b><br><small>${escapeGeoQuestText(r.className||"—")} ${r.key===currentProfileKey?"• Bạn":""}</small></td><td style="padding:9px">${r.bestCoins||0}</td><td style="padding:9px">${r.visits||0}</td><td style="padding:9px">${r.games||0}</td><td style="padding:9px">MAP 0${r.unlockedMap||1}</td><td style="padding:9px">${r.bestScore||0}</td><td style="padding:9px">${escapeGeoQuestText(r.lastVisit||"—")}</td></tr>`;
-  });
-  out+='</tbody></table></div><h3 style="color:#1769aa;margin-top:20px">📖 LỊCH SỬ TIẾN TRÌNH THEO TÊN</h3><select id="geoQuestHistorySelect" style="padding:10px;width:100%;max-width:420px;border-radius:8px">'+records.map(r=>`<option value="${escapeGeoQuestText(r.key)}">${escapeGeoQuestText(r.name)} — ${escapeGeoQuestText(r.className||r.key)}</option>`).join("")+'</select><div id="geoQuestHistory"></div>';
-  target.innerHTML=out;
-  const sel=document.getElementById("geoQuestHistorySelect");
-  sel.addEventListener("change",()=>renderGeoQuestHistory(sel.value));
-  renderGeoQuestHistory(sel.value);
+ const target=el("leaderboardContent");stopRanks();
+ if(!playerName){target.innerHTML='<p>Đăng nhập để xem bảng xếp hạng chung.</p><button class="main-btn" onclick="pendingScreen=\'leaderboard\';showScreen(\'login\')">Đăng nhập</button>';return;}
+ target.innerHTML="<p>Đang tải bảng xếp hạng...</p>";
+ const generation=rankGeneration;
+ const q=sdk.query(sdk.collection(db,"leaderboard"),sdk.orderBy("bestScore","desc"),sdk.limit(100));
+ unsubscribeRanks=sdk.onSnapshot(q,snap=>{
+  if(generation!==rankGeneration)return;
+  const rows=snap.docs.map(d=>({...d.data(),uid:d.id})).sort((a,b)=>(b.bestScore||0)-(a.bestScore||0)||String(a.displayName).localeCompare(String(b.displayName),"vi"));
+  let out=rows.length?'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;text-align:left"><thead><tr style="background:#1769aa;color:white">'+["Hạng","Tên / Lớp","Điểm cao nhất","Xu cao nhất","Lượt học","Số ván","Map mở"].map(v=>'<th style="padding:9px">'+v+'</th>').join("")+'</tr></thead><tbody>':'<p>Chưa có người chơi. Hãy bắt đầu hành trình!</p>';
+  for(const [i,r] of rows.entries()){
+   const vals=[["🥇","🥈","🥉"][i]||i+1,escapeGeoQuestText(r.displayName)+"<br><small>"+escapeGeoQuestText(r.className)+(r.uid===currentProfileKey?" · Bạn":"")+"</small>",escapeGeoQuestText(r.bestScore||0),escapeGeoQuestText(r.bestCoins||0),escapeGeoQuestText(r.visits||0),escapeGeoQuestText(r.games||0),"MAP 0"+escapeGeoQuestText(r.unlockedMap||1)];
+   out+='<tr style="border-bottom:1px solid #d7eafa">'+vals.map(v=>'<td style="padding:9px">'+v+'</td>').join("")+'</tr>';
+  }
+  if(rows.length)out+='</tbody></table></div>';
+  target.innerHTML=out+'<h3 style="color:#1769aa;margin-top:20px">📖 LỊCH SỬ CỦA BẠN</h3><div id="geoQuestHistory"></div>';
+  renderPersonalHistory();
+ },err=>{if(generation===rankGeneration)target.textContent=errorMessage(err);});
 }
-function renderGeoQuestHistory(key){
-  const record=geoQuestReadProfiles()[key], target=document.getElementById("geoQuestHistory");
-  if(!record||!target)return;
-  const hist=(record.history||[]).slice().reverse();
-  target.innerHTML=`<p><b>${escapeGeoQuestText(record.name)}</b>: đã vào học <b>${record.visits||0} lần</b>, chơi <b>${record.games||0} ván</b>, mở đến <b>MAP 0${record.unlockedMap||1}</b>.</p>`+
-  (hist.length?'<ul style="padding-left:22px">'+hist.map(h=>`<li style="margin:6px 0">${escapeGeoQuestText(h.date||"")} — ${escapeGeoQuestText(h.type||"")} (MAP 0${h.map||1}${h.coins!==undefined?', xu: '+h.coins:''}${h.score!==undefined?', điểm: '+h.score:''})</li>`).join("")+'</ul>':"<p>Chưa có lịch sử.</p>");
-}
-
 function showScreen(screenId){
-const protectedScreens=["theory","theory2","ticket","game"];
-
-if(screenId==="login"&&playerName)screenId="theory";
-if(protectedScreens.includes(screenId)&&!playerName){
-pendingScreen=screenId;
-document.querySelectorAll(".screen").forEach(s=>s.classList.remove("active"));
-document.getElementById("login").classList.add("active");
-return;
+ if(screenId==="login"&&playerName)screenId="theory";
+ if(["theory","theory2","ticket","game"].includes(screenId)&&!playerName){pendingScreen=screenId;screenId="login";}
+ if(screenId==="game"&&!(profile?.quizPasses>0)){screenId="ticket";}
+ if(screenId!=="leaderboard")stopRanks();
+ document.querySelectorAll(".screen").forEach(s=>s.classList.remove("active"));
+ el(screenId).classList.add("active");
+ if(screenId==="ticket")createQuiz();
+ if(screenId==="leaderboard")renderLeaderboard();
 }
-
-document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
-document.getElementById(screenId).classList.add('active');
-
-if(screenId==='ticket')createQuiz();
-if(screenId==='leaderboard')renderLeaderboard();
-}
-
 function setAuthMode(mode){
  registerMode=mode;
- document.getElementById("registerFields").hidden=!mode;
- document.getElementById("confirmFields").hidden=!mode;
- document.getElementById("authIntro").textContent=mode?"Tạo tài khoản nhà thám hiểm mới.":"Đăng nhập để tiếp tục hành trình của bạn.";
- document.getElementById("authSubmit").textContent=mode?"ĐĂNG KÝ →":"ĐĂNG NHẬP →";
- document.getElementById("authToggle").textContent=mode?"Đã có tài khoản? Đăng nhập":"Chưa có tài khoản? Đăng ký";
- document.getElementById("loginError").textContent="";
+ el("registerFields").hidden=!(mode||profileMissing);el("confirmFields").hidden=!mode||profileMissing;
+ el("usernameInput").hidden=profileMissing;el("usernameInput").disabled=profileMissing;el("usernameInput").required=!profileMissing;
+ el("pinInput").hidden=profileMissing;el("pinInput").disabled=profileMissing;el("pinInput").required=!profileMissing;el("confirmPin").disabled=!mode||profileMissing;
+ el("authToggle").hidden=profileMissing;el("resetPassword").hidden=mode||profileMissing;
+ el("authIntro").textContent=profileMissing?"Hoàn thiện tên hiển thị và lớp để bắt đầu.":mode?"Tạo tài khoản nhà thám hiểm mới.":"Đăng nhập để tiếp tục hành trình của bạn.";
+ el("authSubmit").textContent=profileMissing?"LƯU HỒ SƠ →":mode?"ĐĂNG KÝ →":"ĐĂNG NHẬP →";
+ el("authToggle").textContent=mode?"Đã có tài khoản? Đăng nhập":"Chưa có tài khoản? Đăng ký";
+ el("pinInput").autocomplete=mode?"new-password":"current-password";el("loginError").textContent="";
 }
-function activateAccount(username,account,countVisit){
- currentProfileKey="account:"+username; playerName=account.name;
- const data=ensureGeoQuestProfile(playerName); data.profile.className=account.className;
- geoQuestWriteProfiles(data.profiles);
- const saved=countVisit?geoQuestRegisterVisit(playerName):data.profile;
- currentMap=Math.min(saved.unlockedMap||1,Math.max(1,saved.currentMap||1));
- applyMapTheme(); restartGame();
- document.getElementById("playerNameDisplay").textContent="👤 "+playerName;
- document.getElementById("accountNav").textContent=playerName+" · Đăng xuất";
+function setBusy(b){authBusy=b;el("authSubmit").disabled=b||!authReady;el("authToggle").disabled=b;el("accountNav").disabled=b||!authReady;el("resetPassword").disabled=b||!authReady;}
+async function activateAccount(user,details){
+ const uid=user.uid,ref=sdk.doc(db,"users",uid),rref=sdk.doc(db,"leaderboard",uid);
+ const saved=await sdk.runTransaction(db,async tx=>{
+  const snap=await tx.get(ref);
+  if(!snap.exists()&&!details)return null;
+  const p=snap.exists()?snap.data():newProfile(details.name,details.className);
+  applyEvent(p,{kind:"visit",data:eventData("Đăng nhập / vào học",p.currentMap||1)});
+  tx.set(ref,p);tx.set(rref,rankData(p));return p;
+ });
+ if(!saved){profileMissing=true;setAuthMode(false);el("accountNav").textContent="Đăng xuất";showScreen("login");return false;}
+ profileMissing=false;profile=saved;currentProfileKey=uid;playerName=saved.name;currentMap=Math.min(2,saved.unlockedMap||1,Math.max(1,saved.currentMap||1));
+ restartGame();el("playerNameDisplay").textContent="👤 "+playerName;
+ el("accountNav").textContent=playerName+" · Đăng xuất";
+ onlineStatus("✓ Đã kết nối Firebase");
+ return true;
 }
-function logoutAccount(){
- geoQuestSaveProgress(); sessionStorage.removeItem(SESSION_KEY);
- playerName="";currentProfileKey="";currentMap=1;restartGame();
- document.getElementById("accountNav").textContent="Đăng nhập";
- document.getElementById("playerNameDisplay").textContent="👤 Nhà thám hiểm";
- document.getElementById("authForm").reset();setAuthMode(false);pendingScreen="theory";showScreen("home");
+function clearAccount(){
+ stopRanks();playerName="";profile=null;currentProfileKey="";currentMap=1;profileMissing=false;
+ pendingWrites=[];restartGame();el("playerNameDisplay").textContent="👤 Nhà thám hiểm";
+ el("accountNav").textContent="Đăng nhập";el("authForm").reset();setAuthMode(false);
+ onlineStatus("Đăng nhập để đồng bộ dữ liệu.");
 }
-document.getElementById("authForm").addEventListener("submit",function(e){
- e.preventDefault();
- const username=document.getElementById("usernameInput").value.trim().toLowerCase();
- const pin=document.getElementById("pinInput").value;
- const error=document.getElementById("loginError");
- if(!/^[a-z0-9_.-]{3,30}$/.test(username)){error.textContent="Tên tài khoản từ 3–30 ký tự không dấu, không khoảng trắng.";return;}
- if(!/^\d{4}$/.test(pin)){error.textContent="Mã PIN phải gồm đúng 4 chữ số.";return;}
- const accounts=readAccounts();
+async function logoutAccount(){
+ if(authBusy)return;
+ setBusy(true);
  try{
- if(registerMode){
- const name=document.getElementById("playerNameInput").value.trim(),className=document.getElementById("classInput").value.trim();
- if(!name||!className){error.textContent="Vui lòng nhập tên và lớp.";return;}
- if(Object.hasOwn(accounts,username)){error.textContent="Tên tài khoản đã tồn tại.";return;}
- if(pin!==document.getElementById("confirmPin").value){error.textContent="Mã PIN xác nhận không khớp.";return;}
- Object.defineProperty(accounts,username,{value:{name,className,pin},enumerable:true,writable:true,configurable:true});storeAccounts(accounts);
- }else if(!Object.hasOwn(accounts,username)||accounts[username].pin!==pin){error.textContent="Sai tên tài khoản hoặc mã PIN.";return;}
- sessionStorage.setItem(SESSION_KEY,username);activateAccount(username,accounts[username],true);
- this.reset();setAuthMode(false);showScreen(pendingScreen);pendingScreen="theory";
- }catch(err){error.textContent="Không thể lưu tài khoản. Hãy kiểm tra quyền lưu trữ của trình duyệt.";}
+  if(saving||pendingWrites.length){onlineStatus("Hãy đợi lưu xong kết quả hoặc bấm Thử lưu lại.");if(!saving)flushWrites();return;}
+  await sdk.signOut(auth);clearAccount();pendingScreen="theory";showScreen("home");
+ }catch(err){onlineStatus(errorMessage(err));}finally{setBusy(false);}
+}
+function accountAction(){if(auth?.currentUser)logoutAccount();else showScreen("login");}
+el("authForm").addEventListener("submit",async function(e){
+ e.preventDefault();if(!authReady||authBusy)return;
+ const email=el("usernameInput").value.trim(),password=el("pinInput").value,error=el("loginError");
+ let details=null;
+ if(registerMode||profileMissing){
+  const name=el("playerNameInput").value.trim(),className=el("classInput").value.trim();
+  if(!name||!className){error.textContent="Vui lòng nhập tên hiển thị và lớp.";return;}details={name,className};
+ }
+ if(!profileMissing&&password.length<6){error.textContent="Mật khẩu cần ít nhất 6 ký tự.";return;}
+ if(registerMode&&!profileMissing&&password!==el("confirmPin").value){error.textContent="Mật khẩu xác nhận không khớp.";return;}
+ setBusy(true);error.textContent="Đang xử lý...";
+ try{
+  const user=profileMissing?auth.currentUser:(registerMode?await sdk.createUserWithEmailAndPassword(auth,email,password):await sdk.signInWithEmailAndPassword(auth,email,password)).user;
+  if(await activateAccount(user,details)){
+   this.reset();setAuthMode(false);const screen=pendingScreen;pendingScreen="theory";showScreen(screen);
+  }
+ }catch(err){
+  console.error(err);
+  if(auth.currentUser&&!playerName&&!profileMissing){await sdk.signOut(auth).catch(()=>{});setAuthMode(false);}
+  error.textContent=errorMessage(err)+" Nếu tài khoản mới đã tạo, hãy đăng nhập lại để hoàn thiện hồ sơ.";
+ }finally{setBusy(false);}
 });
-window.addEventListener("storage",e=>{if(e.key===GEOQUEST_STORE_KEY&&document.getElementById("leaderboard").classList.contains("active"))renderLeaderboard();});
+async function resetPassword(){
+ if(!authReady||authBusy)return;
+ const email=el("usernameInput").value.trim();if(!email){el("loginError").textContent="Nhập email trước khi đặt lại mật khẩu.";return;}
+ setBusy(true);try{await sdk.sendPasswordResetEmail(auth,email);el("loginError").textContent="Nếu email có tài khoản, hãy kiểm tra hộp thư đặt lại mật khẩu.";}catch(err){el("loginError").textContent=errorMessage(err);}finally{setBusy(false);}
+}
+async function initializeOnline(){
+ setBusy(true);onlineStatus("Đang kết nối Firebase...");
+ try{
+  const base="https://www.gstatic.com/firebasejs/13.5.1/";
+  const [appModule,authModule,firestoreModule]=await Promise.all([import(base+"firebase-app.js"),import(base+"firebase-auth.js"),import(base+"firebase-firestore.js")]);
+  sdk={...appModule,...authModule,...firestoreModule};const app=sdk.initializeApp(firebaseConfig);auth=sdk.getAuth(app);db=sdk.getFirestore(app);
+  await auth.authStateReady();authReady=true;
+  if(auth.currentUser){try{await activateAccount(auth.currentUser);}catch(err){console.error(err);await sdk.signOut(auth);onlineStatus(errorMessage(err));}}
+  else onlineStatus("Đăng nhập để đồng bộ dữ liệu.");
+  sdk.onAuthStateChanged(auth,user=>{
+   if(authBusy)return;
+   if(!user&&playerName){clearAccount();showScreen("home");}
+   else if(user&&user.uid!==currentProfileKey&&!profileMissing){
+    setBusy(true);activateAccount(user).catch(err=>{onlineStatus(errorMessage(err));}).finally(()=>setBusy(false));
+   }
+  });
+ }catch(err){console.error(err);onlineStatus("Không tải được Firebase. Kiểm tra mạng rồi tải lại trang.");el("loginError").textContent="Không kết nối được Firebase. Hãy tải lại trang.";}
+ finally{setBusy(false);}
+}
+window.addEventListener("online",()=>flushWrites());
+window.addEventListener("beforeunload",e=>{if(pendingWrites.length){e.preventDefault();e.returnValue="";}});
 
 /* HIỂN THỊ MÀN HÌNH */
 const questionBank=[
@@ -699,7 +746,7 @@ feedback.style.display="block";
 });
 const result=document.getElementById('quiz-result');
 result.style.display="block";
-if(playerName){const data=ensureGeoQuestProfile(playerName);if(score>=3)data.profile.quizPasses=(data.profile.quizPasses||0)+1;geoQuestAddHistory(data.profile,{type:"Kiểm tra: "+score+"/5 câu đúng",date:new Date().toLocaleString("vi-VN"),map:currentMap});geoQuestWriteProfiles(data.profiles);}
+queueEvent("quiz",eventData("Kiểm tra: "+score+"/5 câu đúng",currentMap,{correct:score}));
 if(score>=3){
 result.innerHTML=`
 <h2 style="color:#26934a">🎉 CHÚC MỪNG!</h2>
@@ -762,7 +809,7 @@ document.getElementById("coinContinue").style.display="inline-block";
 if(Math.abs(answer-correct)<=tolerance){
 activeCoin.collected=true;
 coinsCollected++;
-if(playerName){const data=ensureGeoQuestProfile(playerName);data.profile.bestCoins=Math.max(data.profile.bestCoins||0,coinsCollected);data.profile.bestScore=Math.max(data.profile.bestScore||0,coinsCollected*100);geoQuestWriteProfiles(data.profiles);}
+if(coinsCollected>(profile?.bestCoins||0))queueEvent("coin",eventData("Nhận xu",currentMap,{coins:coinsCollected}));
 document.getElementById("coinCount").textContent=coinsCollected;
 document.getElementById("coinTitle").textContent="🎉 CHÍNH XÁC!";
 feedback.className="coin-feedback good";
@@ -844,13 +891,9 @@ const obstacles=[
 
 function startMap2(){
   if(!playerName){showScreen("login");return;}
+  if((profile?.unlockedMap||1)<2)return;
   currentMap=2;
-  const data=ensureGeoQuestProfile(playerName);
-
-data.profile.unlockedMap=Math.max(data.profile.unlockedMap||1,2);
-  data.profile.currentMap=2;
-  geoQuestAddHistory(data.profile,{type:"Mở / tiếp tục MAP 02 — ban đêm",date:new Date().toLocaleString("vi-VN"),map:2});
-  geoQuestWriteProfiles(data.profiles);
+  queueEvent("unlock",eventData("Mở / tiếp tục MAP 02 — ban đêm",2));
   document.getElementById("mapLabel").textContent="🌙 MAP 02 — BAN ĐÊM";
   document.getElementById("map2Button").style.display="none";
   restartGame();
@@ -916,7 +959,7 @@ document.getElementById("lifeCount").textContent=lives;
 if(lives<=0){
 gameOver=true;keys.left=false;keys.right=false;keys.jump=false;
 geoQuestRecordGame("Kết thúc MAP 0"+currentMap+" — hết mạng");
-geoQuestSaveProgress("Đã kết thúc lượt chơi");
+
 document.getElementById("gameMessage").textContent="💔 Bạn đã hết mạng! Nhấn CHƠI LẠI để bắt đầu hành trình mới!";
 return;
 }
@@ -978,16 +1021,11 @@ if(Math.sqrt(dx*dx+dy*dy)>45)coin.retryBlocked=false;
 if(player.x>3040&&!activeCoin){
 gameWon=true;
 if(currentMap===1){
-geoQuestRecordGame("Hoàn thành MAP 01 — ban ngày");
-const data=ensureGeoQuestProfile(playerName);
-data.profile.unlockedMap=Math.max(data.profile.unlockedMap||1,2);
-data.profile.currentMap=2;
-geoQuestAddHistory(data.profile,{type:"Hoàn thành MAP 01 — mở khóa MAP 02",date:new Date().toLocaleString("vi-VN"),map:1,coins:coinsCollected,score:coinsCollected*100});
-geoQuestWriteProfiles(data.profiles);
+geoQuestRecordGame("Hoàn thành MAP 01 — mở khóa MAP 02",true);
 document.getElementById("map2Button").style.display="inline-block";
 document.getElementById("gameMessage").textContent="🎉 Bạn đã hoàn thành MAP 01! MAP 02 — thế giới ban đêm đã được mở khóa.";
 }else{
-geoQuestRecordGame("Hoàn thành MAP 02 — ban đêm");
+geoQuestRecordGame("Hoàn thành MAP 02 — ban đêm",true);
 document.getElementById("gameMessage").textContent="🌙🎉 CHÚC MỪNG! Bạn đã chinh phục MAP 02 ban đêm và thu thập "+coinsCollected+" xu!";
 }
 }
@@ -1144,8 +1182,8 @@ drawGame();
 requestAnimationFrame(gameLoop);
 }
 restartGame();
-try{const username=sessionStorage.getItem(SESSION_KEY),accounts=readAccounts();if(username&&Object.hasOwn(accounts,username))activateAccount(username,accounts[username],false);}catch(e){}
-window.addEventListener("beforeunload",function(){geoQuestSaveProgress();});
+setAuthMode(false);
+initializeOnline();
 gameLoop();
 </script>
 </body>
