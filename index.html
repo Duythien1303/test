@@ -174,7 +174,7 @@ nav{justify-content:center}
 <div class="login-error" id="loginError" role="alert"></div>
 <button class="main-btn" id="authSubmit" type="submit">ĐĂNG NHẬP →</button>
 <button class="secondary-btn" id="authToggle" type="button" onclick="setAuthMode(!registerMode)">Chưa có tài khoản? Đăng ký</button>
-<button class="secondary-btn" id="resetPassword" type="button" onclick="resetPassword()">Quên mật khẩu?</button>
+<button class="secondary-btn" id="resetPassword" type="button">Quên mật khẩu?</button>
 </form>
 <p style="font-size:13px">Dùng biệt danh và lớp để hiển thị trên bảng xếp hạng. Email và mật khẩu không hiển thị.</p>
 <br>
@@ -597,11 +597,20 @@ el("authForm").addEventListener("submit",async function(e){
   error.textContent=errorMessage(err)+" Nếu tài khoản mới đã tạo, hãy đăng nhập lại để hoàn thiện hồ sơ.";
  }finally{setBusy(false);}
 });
-async function resetPassword(){
+el("resetPassword").addEventListener("click",async function requestReset(){
  if(!authReady||authBusy)return;
- const email=el("usernameInput").value.trim();if(!email){el("loginError").textContent="Nhập email trước khi đặt lại mật khẩu.";return;}
- setBusy(true);try{await sdk.sendPasswordResetEmail(auth,email);el("loginError").textContent="Nếu email có tài khoản, hãy kiểm tra hộp thư đặt lại mật khẩu.";}catch(err){el("loginError").textContent=errorMessage(err);}finally{setBusy(false);}
-}
+ const field=el("usernameInput"),email=field.value.trim(),feedback=el("loginError");
+ if(!email||!field.validity.valid){
+  feedback.textContent="Hãy nhập đúng email đã đăng ký trước khi đặt lại mật khẩu.";
+  field.focus();return;
+ }
+ setBusy(true);feedback.textContent="Đang gửi yêu cầu…";
+ try{
+  await sdk.sendPasswordResetEmail(auth,email);
+  feedback.textContent="Nếu email này đã đăng ký, hãy kiểm tra hộp thư đến và thư rác để đặt lại mật khẩu.";
+ }catch(err){feedback.textContent=errorMessage(err);}
+ finally{setBusy(false);}
+});
 async function initializeOnline(){
  setBusy(true);onlineStatus("Đang kết nối Firebase...");
  try{
